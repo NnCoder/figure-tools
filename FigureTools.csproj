@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>1.7.0</Version>
+    <Version>1.7.1</Version>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -11,14 +11,3 @@
   </PropertyGroup>
   <ItemGroup><Resource Include="Assets/FigureTools.ico;Assets/Panel.png"/><Compile Remove="Example/**/*.cs;Plugins/**/*.cs"/></ItemGroup>
 </Project>
-
-
-
-
-
-
-
-
-
-
-

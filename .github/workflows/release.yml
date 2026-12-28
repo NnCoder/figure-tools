@@ -30,14 +30,21 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '9.0.x'
-      - name: Build and test extracted package
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe")) {
+            choco install innosetup --version=6.4.3 -y --no-progress --allow-downgrade
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+      - name: Build and test ZIP and installer
         shell: pwsh
         run: ./.github/package.ps1 -Tag $env:TAG
-      - name: Publish ZIP and SHA-256
+      - name: Publish installer, ZIP and checksums
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = (Get-ChildItem releases/FigureTools-*-win-x64.zip*).FullName
-          $notes = "Windows x64 自包含版，含 .NET 桌面运行时、身份证号插件和 GUID 示例插件。解压到独立文件夹，双击 FigureTools.exe，按鼠标中键唤起。升级前请退出旧版。"
+          $files = (Get-ChildItem releases/FigureTools-*-win-x64.zip*,releases/FigureTools-*-win-x64-setup.exe*).FullName
+          $notes = "Windows x64 自包含版，含 .NET 桌面运行时、身份证号插件和 GUID 示例插件。推荐下载 setup.exe 安装，或选择 ZIP 解压运行。升级前请从托盘退出旧版。"
           gh release create $env:TAG @files --verify-tag --title "指尖工具 $env:TAG" --notes $notes
