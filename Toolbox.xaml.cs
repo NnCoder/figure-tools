@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -23,18 +21,12 @@ public partial class Toolbox : Window
     bool refreshing;
     bool Filtering => !string.IsNullOrWhiteSpace(Search.Text);
     List<string> matches = new();
-    readonly Dictionary<string, Window> windows = new();
 
     public Toolbox() : this(new Catalog()) { }
     internal Toolbox(Catalog source)
     {
         catalog = source;
-        catalog.RemovingTool += id =>
-        {
-            if (!windows.Remove(id, out var old)) return;
-            old.Content = null;
-            old.Close();
-        };
+        catalog.RemovingTool += ReleaseWindow;
         InitializeComponent();
         BuildLabel.Text = "v" + typeof(Toolbox).Assembly.GetName().Version!.ToString(3);
         SelectionBadge.Click += (_, _) => { SetSelection(null); Search.Focus(); };
@@ -140,10 +132,10 @@ public partial class Toolbox : Window
         bool canTurn = matches.Count > SizePerPage || (!Filtering && State.Groups.Count > 1);
         Forward.IsEnabled = Backward.IsEnabled = canTurn;
         if (!Filtering && !canTurn) Caption.Text = "当前分组";
-        Counter.Text = $"{page + 1} / {Math.Max(1, (matches.Count + 7) / 8)}";
+        Counter.Text = $"{page + 1} / {Math.Max(1, (matches.Count + SizePerPage - 1) / SizePerPage)}";
         Pins.Children.Clear(); Tiles.Children.Clear(); Recent.Children.Clear();
         for (int i = 0; i < 4; i++) Pins.Children.Add(Tile(State.Pins[i], i, false));
-        for (int i = page * 8; i < Math.Min(matches.Count, page * 8 + 8); i++)
+        for (int i = page * SizePerPage; i < Math.Min(matches.Count, page * SizePerPage + SizePerPage); i++)
             Tiles.Children.Add(Tile(matches[i], -1, i == cursor));
         Empty.Text = matches.Count > 0 ? "" : Filtering ? "没有匹配的工具" : "从工具库将工具移入此组";
         foreach (var id in State.Recent.Where(id => catalog.Items.ContainsKey(id) && !State.Hidden.Contains(id)).Take(State.ShowRecent ? 2 : 0))
@@ -232,97 +224,6 @@ public partial class Toolbox : Window
         return b;
     }
 
-    InputTarget? target;
-    int generation;
-
-    string? selection;
-    void SetSelection(string? text)
-    {
-        selection = text;
-        SelectionBadge.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
-        SelectionBadge.Content = text == null ? "" : $"已选 {text.Length} 字符  ×";
-    }
-
-    async void Launch(string id, bool options = false, string? librarySelection = null)
-    {
-        if (!catalog.Items.ContainsKey(id)) return;
-        var selected = State.UseSelection ? librarySelection ?? selection : null;
-        var destination = target;
-        int request = ++generation;
-        target = null;
-        Hide();
-        try
-        {
-            var tool = catalog.Items[id].Tool;
-            string? fallback = null;
-            bool inserted = false;
-            if (id == "uuid" && !options)
-            {
-                var uuid = Guid.NewGuid();
-                inserted = destination != null && await destination.InsertUuid(uuid);
-                if (generation != request) return;
-                if (!inserted) fallback = uuid.ToString("D");
-            }
-            if (!inserted && tool is ITool view)
-            {
-                if (!windows.TryGetValue(id, out var w))
-                {
-                    w = CreateToolWindow(id, view);
-                    windows.Add(id, w);
-                }
-                if (selected is { Length: > 0 } && view is ISelectedTextTool receiver)
-                    receiver.SetSelectedText(selected);
-                if (fallback != null) ((DeveloperTool)tool).ShowFallback(fallback);
-                w.Title = id == "uuid" ? "UUID 生成与格式" : catalog.Name(id);
-                if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
-                w.Show(); w.Activate();
-            }
-            else if (tool is IQuickAction action) action.Execute();
-            State.Recent.Remove(id); State.Recent.Insert(0, id);
-            State.Recent = State.Recent.Take(6).ToList();
-            Save();
-        }
-        catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, "工具打开失败"); }
-    }
-
-    Window CreateToolWindow(string id, ITool tool)
-    {
-        var w = new Window
-        {
-            Title = catalog.Name(id),
-            Width = catalog.Items[id].Tool is DeveloperTool ? 620 : id == "calc" ? 550 : 504,
-            Height = catalog.Items[id].Tool is DeveloperTool ? 558 : id == "stamp" ? 426 : id == "calc" ? 570 : 444,
-            MinWidth = id == "calc" ? 530 : 480,
-            MinHeight = 300,
-            Background = Brushes.White,
-            FontFamily = FontFamily,
-            FontSize = 14,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
-        if (catalog.Items[id].File == null) w.Resources.MergedDictionaries.Add(Resources);
-        else w.Resources[typeof(Button)] = Resources[typeof(Button)];
-        var panel = new DockPanel { Margin = new Thickness(18, 12, 18, 12) };
-        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        var pin = new CheckBox { Style = (Style)Resources["PinStyle"], Content = "置顶", VerticalAlignment = VerticalAlignment.Center };
-        pin.Click += (_, _) => w.Topmost = pin.IsChecked == true;
-        DockPanel.SetDock(pin, Dock.Right);
-        var back = new Button { Content = "‹  工具箱", HorizontalAlignment = HorizontalAlignment.Left };
-        void Return() { w.Hide(); Open(); }
-        back.Click += (_, _) => Return();
-        bar.Children.Add(pin); bar.Children.Add(back);
-        DockPanel.SetDock(bar, Dock.Top);
-        panel.Children.Add(bar);
-        panel.Children.Add(new ScrollViewer { Content = tool.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        w.Content = panel;
-        w.KeyDown += (_, e) => { if (e.Key == Key.Escape) Return(); };
-        w.Closing += (_, e) =>
-        {
-            if (!windows.TryGetValue(id, out var cached) || cached != w) return;
-            e.Cancel = true;
-            w.Hide();
-        };
-        return w;
-    }
     void Drag(object sender, MouseButtonEventArgs e) => DragMove();
     void Dismiss(object sender, RoutedEventArgs e) => Hide();
 
@@ -340,7 +241,7 @@ public partial class Toolbox : Window
             SetSelection(text);
     }
 
-    void Open()
+    internal void Open()
     {
         generation++;
         target = IsVisible ? null : InputTarget.Capture();
@@ -358,17 +259,39 @@ public partial class Toolbox : Window
     }
 
     SettingsWindow? settings;
-    Action<AppSettings>? applySettings;
+    internal Action<AppSettings>? ApplySettings { get; set; }
+
+    internal void Toggle()
+    {
+        if (settings != null) { settings.Activate(); return; }
+        if (IsVisible) Hide();
+        else _ = OpenFromTrigger();
+    }
+
+    internal void ReportStartupIssues()
+    {
+        if (catalog.NeedsMigration && catalog.Errors.Count == 0) Save();
+        if (catalog.Errors.Count > 0)
+            MessageBox.Show(string.Join(Environment.NewLine, catalog.Errors), "插件加载失败");
+    }
+
+    internal void SettingsChanged()
+    {
+        if (!State.UseSelection) SetSelection(null);
+        Refresh();
+    }
+
+    internal void Configure() => Configure(null, EventArgs.Empty);
 
     void Configure(object? sender, EventArgs e)
     {
-        if (applySettings == null) return;
+        if (ApplySettings == null) return;
         Hide();
         if (settings != null) { settings.Activate(); return; }
         string? startupError = null;
         try { State.StartAtLogin = LoginStartup.Current.Enabled; }
         catch (Exception ex) { startupError = ex.Message; }
-        settings = new SettingsWindow(State.Settings, applySettings);
+        settings = new SettingsWindow(State.Settings, ApplySettings);
         if (startupError != null)
         {
             settings.StartAtLogin.IsEnabled = false;
@@ -379,120 +302,4 @@ public partial class Toolbox : Window
         settings.Show();
     }
 
-    [STAThread]
-    public static int Main(string[] args)
-    {
-        if (args is ["--exit-for-uninstall"]) return UninstallExit.Request();
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        if (Array.Exists(args, x => x == "--check-hook"))
-        {
-            try
-            {
-                using var probe = new MouseTrigger(() => { }) { Enabled = false };
-                SelfTest.CheckHotkeys();
-                Console.WriteLine("Mouse hook and keyboard registration, conflict and rollback passed");
-                return 0;
-            }
-            catch (Exception e) { Console.Error.WriteLine(e); return 1; }
-        }
-        if (Array.Exists(args, x => x == "--check-startup")) return SelfTest.CheckStartup();
-        if (Array.Exists(args, x => x == "--check-selection")) return CheckSelection(app);
-        if (Array.Exists(args, x => x == "--check-dismiss")) return CheckDismiss(app);
-        if (Array.Exists(args, x => x == "--check-insert")) return CheckInsert(app);
-        if (args.Length is 2 or 3 && args[0] == "--check-plugins") return CheckPlugins(app, args[1], args.ElementAtOrDefault(2));
-        if (Array.Exists(args, x => x == "--self-test")) return SelfTest.Run();
-        using var mutex = new Mutex(true, "FigureTools.Desktop", out bool first);
-        if (!first) { MessageBox.Show("指尖工具已运行，请使用唤起键或托盘图标。"); return 0; }
-        using var exitListener = UninstallExit.Listen(app);
-        var window = new Toolbox();
-        if (window.catalog.NeedsMigration && window.catalog.Errors.Count == 0) window.Save();
-        if (window.catalog.Errors.Count > 0) MessageBox.Show(string.Join(Environment.NewLine, window.catalog.Errors), "插件加载失败");
-        using var menu = new Forms.ContextMenuStrip();
-        using var iconStream = Application.GetResourceStream(new Uri("pack://application:,,,/FigureTools;component/Assets/FigureTools.ico")).Stream;
-        using var trayIcon = new System.Drawing.Icon(iconStream, Forms.SystemInformation.SmallIconSize);
-        using var tray = new Forms.NotifyIcon
-        {
-            Icon = trayIcon,
-            Text = "指尖工具",
-            ContextMenuStrip = menu,
-            Visible = true
-        };
-        PluginWatcher? watcher = null;
-        try
-        {
-            watcher = new PluginWatcher(window.catalog.PluginFolder, () =>
-            {
-                bool changed = window.catalog.ReloadPlugins();
-                if (changed) window.Changed();
-                if (window.catalog.PluginErrors.Count != 0)
-                    tray.ShowBalloonTip(4000, "插件加载异常", window.catalog.PluginErrors[0], Forms.ToolTipIcon.Warning);
-                else if (changed)
-                    tray.ShowBalloonTip(2000, "插件已更新", $"工具库现有 {window.catalog.Items.Count} 项工具。", Forms.ToolTipIcon.Info);
-            });
-        }
-        catch (Exception ex) { MessageBox.Show("无法自动监听插件目录，请在工具库手动刷新。"+ex.Message); }
-        using var watchLifetime = watcher;
-        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) window.Open(); };
-        menu.Items.Add("打开指尖工具", null, (_, _) => window.Open());
-        menu.Items.Add("工具库", null, (_, _) => window.Library());
-        menu.Items.Add("设置", null, window.Configure);
-        menu.Items.Add("退出", null, (_, _) => app.Shutdown());
-        var source = HwndSource.FromHwnd(new WindowInteropHelper(window).EnsureHandle())!;
-        using var triggers = new Triggers(source, () => app.Dispatcher.BeginInvoke(() =>
-        {
-            if (window.settings != null) { window.settings.Activate(); return; }
-            if (window.IsVisible) window.Hide(); else _ = window.OpenFromTrigger();
-        }));
-        var state = window.State;
-        if (state.Triggers?.Valid != true) state.Triggers = new();
-        void Status(TriggerOptions options) => tray.Text = "指尖工具 · " + options.Summary;
-        window.applySettings = next =>
-        {
-            triggers.Apply(next.Triggers, () =>
-            {
-                var previous = state.Settings;
-                state.Settings = next;
-                try
-                {
-                    if (next.StartAtLogin != previous.StartAtLogin)
-                        LoginStartup.Current.Apply(next.StartAtLogin, window.catalog.Save);
-                    else window.catalog.Save();
-                }
-                catch { state.Settings = previous; throw; }
-            });
-            if (!next.UseSelection) window.SetSelection(null);
-            Status(next.Triggers);
-            window.Refresh();
-        };
-        try
-        {
-            triggers.Apply(state.Triggers, () => { });
-            Status(state.Triggers);
-        }
-        catch (Exception ex)
-        {
-            var fallback = state.Triggers with { Key = Key.None, Modifiers = ModifierKeys.None };
-            try { triggers.Apply(fallback, () => { }); }
-            catch { fallback = new(TriggerButton.None); }
-            Status(fallback);
-            MessageBox.Show(ex.Message + Environment.NewLine + "当前可用方式：" + fallback.Summary + "。请从托盘打开设置。", "设置");
-        }
-        if (state.ShowOnStartup) window.Open();
-        return app.Run();
-    }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

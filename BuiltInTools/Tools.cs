@@ -1,19 +1,16 @@
 using System;
 using System.Windows;
 
-
-
 namespace FigureTools;
 
-public interface ISelectedTextTool
+sealed record CopyTimestamp(bool Milliseconds) : IQuickAction
 {
-    void SetSelectedText(string text);
-}
-
-public interface ITool
-{
-    string Name { get; }
-    FrameworkElement CreateView();
+    public string Name => Milliseconds ? "复制毫秒戳" : "复制秒戳";
+    public void Execute()
+    {
+        var now = DateTimeOffset.Now;
+        System.Windows.Clipboard.SetText((Milliseconds ? now.ToUnixTimeMilliseconds() : now.ToUnixTimeSeconds()).ToString());
+    }
 }
 
 sealed class TimestampTool : ITool, ISelectedTextTool

@@ -140,10 +140,10 @@ public sealed class CopyGuid : IQuickAction
 
 | 接口 | 用途 |
 | --- | --- |
-| [ITool](Tools.cs) | 通过 `CreateView()` 创建界面，后续打开时复用 |
-| [IQuickAction](Catalog.cs) | 点击入口后调用 `Execute()` |
-| [IToolInfo](Catalog.cs) | 指定分组、关键词和图标 |
-| [ISelectedTextTool](Tools.cs) | 在视图创建后、显示前接收本次选中文字 |
+| [ITool](PluginHost/Contracts.cs) | 通过 `CreateView()` 创建界面，后续打开时复用 |
+| [IQuickAction](PluginHost/Contracts.cs) | 点击入口后调用 `Execute()` |
+| [IToolInfo](PluginHost/Contracts.cs) | 指定分组、关键词和图标 |
+| [ISelectedTextTool](PluginHost/Contracts.cs) | 在视图创建后、显示前接收本次选中文字 |
 
 程序集名和完整类型名共同标识工具。更新时保持这两个名称稳定，可保留用户的固定位置、排序和别名。建议实现 `IDisposable`，在停用时释放计时器、事件订阅和后台任务。更多示例见[身份证号生成插件](Plugins/IdCard/IdCardTool.cs)。
 

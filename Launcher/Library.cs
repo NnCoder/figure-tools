@@ -13,7 +13,7 @@ public partial class Toolbox
     Window? library;
     Action? updateLibrary;
 
-    void Changed()
+    internal void Changed()
     {
         Save(); Refresh(); updateLibrary?.Invoke();
     }
@@ -145,7 +145,7 @@ public partial class Toolbox
         MessageBox.Show(library, report, "刷新插件");
     }
 
-    void Library(int slot = -1)
+    internal void Library(int slot = -1)
     {
         var selected = selection;
         Hide();
@@ -255,10 +255,3 @@ public partial class Toolbox
         w.Show(); w.Activate(); search.Focus();
     }
 }
-
-
-
-
-
-
-
