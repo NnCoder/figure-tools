@@ -19,7 +19,7 @@
 FigureTools 是一个用 C# 和 WPF 开发的桌面工具箱。选中日志里的时间戳，按下鼠标中键，点击「时间戳」就能看到对应日期。需要测试数据时，把光标放进输入框，点击「插入 UUID」即可直接写入。
 
 <p align="center">
-  <img src="docs/images/quick-start.gif" width="576" alt="从工具箱打开日期计算器，选择日期加减，计算 2024 年 1 月 31 日加一个月的结果">
+  <img src="docs/images/quick-start.gif" width="576" alt="鼠标移到日志中的毫秒时间戳，双击选中，按中键唤起工具箱，点击「时间戳」查看本地日期时间">
 </p>
 
 ## 快速开始
