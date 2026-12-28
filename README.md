@@ -5,6 +5,8 @@
 
 指尖工具是一款可扩展的 Windows 桌面工具箱。按下鼠标中键或自定义快捷键，就能在光标旁打开面板，转换时间戳、格式化 JSON，或在当前输入框插入 UUID。
 
+<p align="center"><a href="https://github.com/NnCoder/figure-tools/releases/latest"><strong>下载最新 Windows x64 完整版</strong></a> · <a href="https://github.com/NnCoder/figure-tools/releases/download/v1.7.0/FigureTools-1.7.0-win-x64.zip">v1.7.0 ZIP</a> · <a href="https://github.com/NnCoder/figure-tools/releases">历史版本</a></p>
+
 ## 操作演示
 
 按下鼠标中键，点击「日期计算器」，切换到「日期加减」。把基准时间改为 2024 年 1 月 31 日，再点「1 个月」，结果会自动更新为 2 月 29 日。
@@ -22,8 +24,8 @@
 
 ## 快速开始
 
-1. 在 Windows 上安装 [.NET 9 桌面运行时](https://dotnet.microsoft.com/zh-cn/download/dotnet/9.0)。从源码运行需要 .NET 9 SDK。
-2. 从源码构建时，在项目根目录执行 <code>dotnet publish FigureTools.csproj -c Release -o dist</code>。使用已打包版本时，解压后保留同目录的 DLL 和 JSON 文件，双击 FigureTools.exe。使用本地发布目录时，运行 dist/FigureTools.exe。
+1. 在 [GitHub Releases](https://github.com/NnCoder/figure-tools/releases/latest) 的 Assets 中下载以 win-x64.zip 结尾的完整包。包内含 .NET 桌面运行时、身份证号插件和 GUID 示例插件。
+2. 将整个压缩包解压到独立目录，双击 FigureTools.exe。升级前请从托盘退出旧版。
 3. 点击鼠标中键唤起面板，按 Esc 隐藏。可在「设置 → 唤起方式」中更换鼠标按键或设置全局热键。
 
 ## 使用
@@ -76,6 +78,17 @@ JSON、URL、Base64、文本摘要和进制转换接收选区作为输入。时�
 - 日期加减先按本地日历合并年、月，不存在的日期取目标月最后一天。再应用天、小时、分钟、秒、毫秒，一天按 24 小时，合计四舍五入至毫秒。年和月使用非负整数，其余时长可输入非负小数。加减方向由按钮指定。
 - 快捷时长会替换现有时长，保留方向。清空会移除输入，重置恢复当前时间、一小时后的结束时间和加一天。只保存计算模式，输入内容不会写入配置文件。
 
+## 自动发布
+
+在 Windows 上用 .NET 9 SDK 执行以下步骤。先更新 FigureTools.csproj 的 Version 并提交到 main，再推送同版本标签。以下以 v1.7.1 为例。
+
+~~~powershell
+git tag v1.7.1
+git push origin v1.7.1
+~~~
+
+GitHub Actions 会核对版本、构建 Windows x64 自包含包、解压自测，并将 ZIP 和 SHA-256 校验文件上传到 Releases。构建失败后可在 Actions 中重跑，也可手动输入已有标签。首次构建时需要联网还原依赖。
+
 ## 构建和检查
 
 在项目根目录使用 .NET 9 SDK。发布前从托盘退出正在运行的版本。
@@ -121,3 +134,4 @@ dotnet dist/FigureTools.dll --check-plugins Example/bin/Release/net9.0-windows/E
 ### 文件夹安装（v1.7.0）
 
 工具库 → 安装文件夹，选择已编译的可信插件目录。也可以直接将整个目录放入 plugins。每个一级目录对应一个插件包。根目录只有一个 DLL 时自动识别（忽略 FigureTools.dll）。存在多个 DLL 时请让主 DLL 与文件夹同名，例如 plugins/Example/Example.dll。托管依赖与主 DLL 并排，资源目录保留原结构。已有同名目录时请直接在原目录更新主 DLL。停用时整个目录改名并加点前缀。以点开头的目录不参与扫描。
+

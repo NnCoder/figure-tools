@@ -1,0 +1,43 @@
+name: Publish Windows release
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已有版本标签，例如 v1.7.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Validate tag
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Invalid version tag" }
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build and test extracted package
+        shell: pwsh
+        run: ./.github/package.ps1 -Tag $env:TAG
+      - name: Publish ZIP and SHA-256
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = (Get-ChildItem releases/FigureTools-*-win-x64.zip*).FullName
+          $notes = "Windows x64 自包含版，含 .NET 桌面运行时、身份证号插件和 GUID 示例插件。解压到独立文件夹，双击 FigureTools.exe，按鼠标中键唤起。升级前请退出旧版。"
+          gh release create $env:TAG @files --verify-tag --title "指尖工具 $env:TAG" --notes $notes
