@@ -9,7 +9,7 @@ DefaultDirName={localappdata}\Programs\FigureTools
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-AppMutex=FigureTools.Desktop
+; Installation checks the mutex separately so uninstall can request a graceful exit.
 CloseApplications=no
 UninstallDisplayIcon={app}\FigureTools.exe
 SetupIconFile=..\Assets\FigureTools.ico
@@ -51,7 +51,7 @@ FinishedLabelNoIcons=已在此电脑上安装 [name]。
 FinishedLabel=[name] 已安装完成，可以通过开始菜单启动。
 ClickFinish=点击“完成”退出安装向导。
 SetupAppRunningError=请先从系统托盘退出指尖工具，再继续安装。
-UninstallAppRunningError=请先从系统托盘退出指尖工具，再继续卸载。
+ConfirmUninstall=确认卸载 %1 吗？卸载将自动退出当前安装目录中的程序，请先保存工具中的输入。
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked
@@ -67,12 +67,35 @@ Name: "{userdesktop}\{#Product}"; Filename: "{app}\FigureTools.exe"; WorkingDir:
 Filename: "{app}\FigureTools.exe"; Description: "启动指尖工具"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function InitializeSetup(): Boolean;
+begin
+  Result := not CheckForMutexes('FigureTools.Desktop');
+  if not Result then
+    SuppressibleMsgBox('请先从系统托盘退出指尖工具，再继续安装。', mbError, MB_OK, IDOK);
+end;
+
+procedure CloseInstalledApp;
+var
+  Exe: String;
+  ResultCode: Integer;
+begin
+  Exe := ExpandConstant('{app}\FigureTools.exe');
+  if not FileExists(Exe) then Exit;
+  repeat
+    if Exec(Exe, '--exit-for-uninstall', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      if ResultCode = 0 then Exit;
+    if SuppressibleMsgBox('未能自动退出指尖工具，请从托盘退出后重试。', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
+      Abort;
+  until False;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Link: String;
   Shell, Shortcut: Variant;
 begin
   if CurUninstallStep = usUninstall then begin
+    CloseInstalledApp;
     Link := ExpandConstant('{userstartup}\FigureTools.lnk');
     if FileExists(Link) then begin
       try

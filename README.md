@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong><a href="https://github.com/NnCoder/figure-tools/releases/latest">下载 Windows x64 完整版</a></strong> ·
-  <a href="https://github.com/NnCoder/figure-tools/releases/download/v1.7.1/FigureTools-1.7.1-win-x64-setup.exe">v1.7.1 安装包</a> ·
+  <a href="https://github.com/NnCoder/figure-tools/releases/download/v1.7.2/FigureTools-1.7.2-win-x64-setup.exe">v1.7.2 安装包</a> ·
   <a href="#插件开发">开发插件</a> ·
   <a href="https://github.com/NnCoder/figure-tools/issues">反馈问题</a>
 </p>
@@ -24,12 +24,14 @@ FigureTools 是一个用 C# 和 WPF 开发的桌面工具箱。选中日志里�
 
 ## 快速开始
 
+从 v1.7.2 起，在 Windows「已安装的应用」中确认卸载后，卸载程序会自动退出当前安装目录下的指尖工具。请在确认前保存工具中的输入。若程序无响应，可从托盘手动退出后重试。
+
 在 [最新发布页](https://github.com/NnCoder/figure-tools/releases/latest) 的 Assets 中选择 Windows x64 版本。两种版本均包含 .NET 桌面运行时、身份证号生成插件和 GUID 示例插件。升级前先从托盘退出旧版。
 
 | 版本 | 使用方法 |
 | --- | --- |
-| [安装版 EXE](https://github.com/NnCoder/figure-tools/releases/download/v1.7.1/FigureTools-1.7.1-win-x64-setup.exe) | 运行安装向导，在开始菜单搜索「指尖工具」。默认安装到当前用户目录，可在 Windows 设置的「已安装的应用」中卸载。 |
-| [便携版 ZIP](https://github.com/NnCoder/figure-tools/releases/download/v1.7.1/FigureTools-1.7.1-win-x64.zip) | 将整个压缩包解压到独立目录，双击 FigureTools.exe。 |
+| [安装版 EXE](https://github.com/NnCoder/figure-tools/releases/download/v1.7.2/FigureTools-1.7.2-win-x64-setup.exe) | 运行安装向导，在开始菜单搜索「指尖工具」。默认安装到当前用户目录，可在 Windows 设置的「已安装的应用」中卸载。 |
+| [便携版 ZIP](https://github.com/NnCoder/figure-tools/releases/download/v1.7.2/FigureTools-1.7.2-win-x64.zip) | 将整个压缩包解压到独立目录，双击 FigureTools.exe。 |
 
 从便携版切换到安装版时，请将自装插件复制到新目录的 plugins 下。若已开启登录自启动，请在旧版关闭后到新版重新开启。
 
@@ -154,11 +156,11 @@ public sealed class CopyGuid : IQuickAction
 <details>
 <summary>维护者发布流程</summary>
 
-将 [FigureTools.csproj](FigureTools.csproj) 的 `Version` 更新到目标版本，提交并推送到 main，再推送同版本标签。以下以 v1.7.2 为例。
+将 [FigureTools.csproj](FigureTools.csproj) 的 `Version` 更新到目标版本，提交并推送到 main，再推送同版本标签。以下以 v1.7.3 为例。
 
 ~~~powershell
-git tag v1.7.2
-git push origin v1.7.2
+git tag v1.7.3
+git push origin v1.7.3
 ~~~
 
 [发布工作流](.github/workflows/release.yml) 会核对版本、构建 Windows x64 自包含包、解压自测，使用 Inno Setup 6 编译安装包并验证安装、自测和卸载，将 EXE、ZIP 和各自的 SHA-256 校验文件上传至 [GitHub Releases](https://github.com/NnCoder/figure-tools/releases)。也可以在 Actions 中手动输入已有标签重新构建。

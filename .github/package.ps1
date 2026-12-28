@@ -43,7 +43,14 @@ if ($env:GITHUB_ACTIONS -eq "true") {
 $installed = "$work/installed"
 RunInstaller $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$installed"""
 RunInstaller "$installed/FigureTools.exe" "--self-test"
-RunInstaller "$installed/unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+$running = Start-Process "$installed/FigureTools.exe" -PassThru
+try {
+    if (!$running.WaitForInputIdle(30000) -or $running.HasExited) { throw "托盘程序启动失败" }
+    RunInstaller "$installed/unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    if (!$running.WaitForExit(5000) -or $running.ExitCode -ne 0) { throw "卸载时未正常退出" }
+} finally {
+    if (!$running.HasExited) { $running.Kill() }
+}
 if (Test-Path "$installed/FigureTools.exe") { throw "卸载检查失败" }
 }
 foreach ($file in $zip,$setup) {

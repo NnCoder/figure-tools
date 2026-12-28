@@ -382,6 +382,7 @@ public partial class Toolbox : Window
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--exit-for-uninstall"]) return UninstallExit.Request();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         if (Array.Exists(args, x => x == "--check-hook"))
         {
@@ -402,6 +403,7 @@ public partial class Toolbox : Window
         if (Array.Exists(args, x => x == "--self-test")) return SelfTest.Run();
         using var mutex = new Mutex(true, "FigureTools.Desktop", out bool first);
         if (!first) { MessageBox.Show("指尖工具已运行，请使用唤起键或托盘图标。"); return 0; }
+        using var exitListener = UninstallExit.Listen(app);
         var window = new Toolbox();
         if (window.catalog.NeedsMigration && window.catalog.Errors.Count == 0) window.Save();
         if (window.catalog.Errors.Count > 0) MessageBox.Show(string.Join(Environment.NewLine, window.catalog.Errors), "插件加载失败");
