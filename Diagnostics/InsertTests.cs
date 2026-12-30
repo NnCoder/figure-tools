@@ -59,7 +59,7 @@ public partial class Toolbox
                 }
                 input.IsReadOnly = true;
                 var target = InputTarget.Capture();
-                if (target?.Window != hwnd || await target.InsertUuid(Guid.NewGuid())) throw new Exception("Read-only protection failed");
+                if (target?.Window != hwnd || await target.InsertText(Guid.NewGuid().ToString("D"))) throw new Exception("Read-only protection failed");
                 Console.WriteLine("UUID caret, selection and read-only tests passed");
                 app.Shutdown(0);
             }

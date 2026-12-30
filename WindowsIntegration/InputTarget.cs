@@ -101,7 +101,48 @@ internal sealed record InputTarget(IntPtr Window, IntPtr Focus, uint Thread, uin
             catch (Exception) { return null; }
             finally { selectionGate.Release(); }
         });
-        return await Task.WhenAny(read,Task.Delay(250)) == read ? await read : null;
+        var uia = await Task.WhenAny(read, Task.Delay(200)) == read ? await read : null;
+        if (uia != null || !Matches()) return uia;
+        return await ReadSelectionByCopyAsync();
+    }
+
+    async Task<string?> ReadSelectionByCopyAsync()
+    {
+        for (int i = 0; i < 12; i++)
+        {
+            if (!Matches()) return null;
+            bool modDown = false;
+            foreach (int key in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })
+                if (GetAsyncKeyState(key) < 0) { modDown = true; break; }
+            if (!modDown) break;
+            await Task.Delay(15);
+        }
+        if (!Matches()) return null;
+
+        uint before = GetClipboardSequenceNumber();
+        var events = new Input[4];
+        events[0].Type = 1; events[0].Data.Key.VirtualKey = 0x11; // Ctrl down
+        events[1].Type = 1; events[1].Data.Key.VirtualKey = 0x43; // C down
+        events[2].Type = 1; events[2].Data.Key.VirtualKey = 0x43; events[2].Data.Key.Flags = 2u; // C up
+        events[3].Type = 1; events[3].Data.Key.VirtualKey = 0x11; events[3].Data.Key.Flags = 2u; // Ctrl up
+        if (SendInput(4, events, Marshal.SizeOf<Input>()) != 4) return null;
+
+        for (int i = 0; i < 12; i++)
+        {
+            await Task.Delay(15);
+            if (GetClipboardSequenceNumber() == before) continue;
+            try
+            {
+                if (System.Windows.Clipboard.ContainsText())
+                {
+                    var text = System.Windows.Clipboard.GetText();
+                    return text is { Length: > 0 and <= 500000 } ? text : null;
+                }
+            }
+            catch (ExternalException) { }
+            return null;
+        }
+        return null;
     }
     bool Editable()
     {
@@ -120,7 +161,7 @@ internal sealed record InputTarget(IntPtr Window, IntPtr Focus, uint Thread, uin
         catch (Exception) { return HasCaret; }
     }
 
-    public async Task<bool> InsertUuid(Guid uuid)
+    public async Task<bool> InsertText(string text)
     {
         if (GetWindowThreadProcessId(Window, out uint process) != Thread || process != Process) return false;
         if (GetForegroundWindow() != Window && !SetForegroundWindow(Window)) return false;
@@ -128,7 +169,7 @@ internal sealed record InputTarget(IntPtr Window, IntPtr Focus, uint Thread, uin
         if (!Matches()) return false;
         var editable = Task.Run(Editable);
         if (await Task.WhenAny(editable, Task.Delay(700)) != editable || !await editable) return false;
-        var text = uuid.ToString("D");
+
         var events = new Input[text.Length * 2];
         for (int i = 0; i < events.Length; i++)
         {
@@ -146,6 +187,7 @@ internal sealed record InputTarget(IntPtr Window, IntPtr Focus, uint Thread, uin
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] events, int size);
 }
 

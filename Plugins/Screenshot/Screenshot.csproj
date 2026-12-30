@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>ScreenshotPlugin</AssemblyName>
+    <RootNamespace>FigureTools.Plugins.Screenshot</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="FigureTools" HintPath="$(HostAssembly)" Private="false" Condition="'$(HostAssembly)' != ''" />
+    <ProjectReference Include="../../FigureTools.csproj" AdditionalProperties="BuildBundledTools=false" Condition="'$(HostAssembly)' == ''" />
+  </ItemGroup>
+</Project>
+

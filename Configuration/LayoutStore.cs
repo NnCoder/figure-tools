@@ -19,6 +19,9 @@ sealed class LayoutStore(string path)
                 var s = JsonSerializer.Deserialize<Layout>(File.ReadAllText(path));
                 if (s?.Pins?.Length != 4 || s.Groups == null || s.Order == null || s.Recent == null ||
                     s.Hidden == null || s.Names == null || s.Locations == null) throw new InvalidDataException();
+                s.PluginSettings ??= new();
+                if (s.CalculatorAddition) s.PluginSettings.TryAdd("FigureTools.Standard/addition", "true");
+                s.Usage ??= new();
                 state = s;
                 needsMigration = s.Version < 1;
             }

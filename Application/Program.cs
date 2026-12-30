@@ -27,9 +27,11 @@ static class Program
         {
             settings.Apply(next);
             tray.Status(next.Triggers);
+            tray.SetDeveloperMode(next.DeveloperMode);
             window.SettingsChanged();
         };
         tray.Status(settings.Register());
+        tray.SetDeveloperMode(catalog.State.DeveloperMode);
         if (catalog.State.ShowOnStartup) window.Open();
         return app.Run();
     }

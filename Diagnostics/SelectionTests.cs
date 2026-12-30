@@ -33,13 +33,16 @@ public partial class Toolbox
                 await Select(sample.Length);
                 if(ui.selection!=sample)throw new Exception("Selection not captured");
                 ui.Launch("json");
-                var tool=(DeveloperTool)ui.catalog.Items["json"].Tool;
-                if(tool.SelectionInput?.Text!=sample || ui.selection!=null)throw new Exception("Selection not applied");
+                var fieldElement = System.Windows.Automation.AutomationElement.FromHandle(new WindowInteropHelper(ui.windows["json"]).Handle)
+                    .FindFirst(System.Windows.Automation.TreeScope.Descendants, new System.Windows.Automation.PropertyCondition(
+                        System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Edit));
+                var input = (System.Windows.Automation.ValuePattern)fieldElement.GetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern);
+                if(input.Current.Value!=sample || ui.selection!=null)throw new Exception("Selection not applied");
                 ui.windows["json"].Hide();
                 await Select(0);
                 if(ui.selection!=null)throw new Exception("Empty selection");
                 ui.Launch("json");
-                if(tool.SelectionInput.Text!=sample)throw new Exception("Existing input overwritten");
+                if(input.Current.Value!=sample)throw new Exception("Existing input overwritten");
                 ui.windows["json"].Hide();
                 ui.State.UseSelection=false;
                 await Select(3);

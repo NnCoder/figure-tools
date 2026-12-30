@@ -11,8 +11,10 @@ using System.Windows.Media;
 
 namespace FigureTools;
 
-sealed class DeveloperTool(string id, string name, string hint, params string[] operations) : ITool, ISelectedTextTool
+class DeveloperTool(string id, string name, string hint, params string[] operations) : ITool, ISelectedTextTool, IToolWindowSize
 {
+    public double Width => 620;
+    public double Height => 558;
     public string Name => name;
     internal TextBox? SelectionInput { get; private set; }
 
@@ -25,10 +27,10 @@ sealed class DeveloperTool(string id, string name, string hint, params string[] 
     }
     static readonly UTF8Encoding Utf8 = new(false, true);
 
-    public static IEnumerable<Entry> BuiltIns()
+    public static IEnumerable<PluginTool> BuiltIns()
     {
-        static Entry Tool(string id, string name, string icon, string keys, string hint, params string[] actions) =>
-            new(id, name, "开发", icon, keys, new DeveloperTool(id, name, hint, actions));
+        static PluginTool Tool(string id, string name, string icon, string keys, string hint, params string[] actions) =>
+            new(id, name, "开发", icon, keys, id == "uuid" ? new UuidTool(id, name, hint, actions) : new DeveloperTool(id, name, hint, actions));
         yield return Tool("json", "JSON 格式化", "{}", "json 压缩 美化 校验", "JSON 文本", "格式化", "压缩");
         yield return Tool("url", "URL 编解码", "%", "url encode decode 百分号", "URL 参数值 · UTF-8", "编码", "解码");
         yield return Tool("base64", "Base64", "64", "base64 b64 编码 解码", "UTF-8 文本或 Base64", "编码", "解码");
@@ -191,3 +193,11 @@ sealed class DeveloperTool(string id, string name, string hint, params string[] 
 }
 
 
+
+sealed class UuidTool(string id, string name, string hint, string[] operations)
+    : DeveloperTool(id, name, hint, operations), IInsertTextTool
+{
+    public string GenerateText() => Guid.NewGuid().ToString("D");
+    public string OptionsLabel => "批量生成与格式…";
+    public string WindowTitle => "UUID 生成与格式";
+}

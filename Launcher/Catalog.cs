@@ -24,32 +24,16 @@ sealed partial class Catalog
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FigureTools", "layout.json"));
         State = store.Load(Errors, out bool needsMigration);
         NeedsMigration = needsMigration;
-        RegisterBuiltIns();
+        if (State.Groups.Count == 0) State.Groups.Add("开发");
         ReloadPlugins();
         Errors.AddRange(PluginErrors);
-    }
-
-    void RegisterBuiltIns()
-    {
-        Add(new("stamp", "时间戳", "开发", "◷", "unix timestamp sjc", new TimestampTool()));
-        Add(new("calc", "日期计算器", "开发", "±", "date diff sjjsq rqjsq 时间计算器 时间差 日期加减", 
-            new CalculatorTool(State.CalculatorAddition, addition =>
-            {
-                State.CalculatorAddition = addition;
-                Save();
-            })));
-        foreach (bool ms in new[] { false, true })
-        {
-            var action = new CopyTimestamp(ms);
-            Add(new(ms ? "copy-ms" : "copy-s", action.Name, "开发", ms ? "ms" : "s", "复制时间戳 copy unix", action));
-        }
-        foreach (var entry in DeveloperTool.BuiltIns()) Add(entry);
     }
 
     void NormalizeLayout()
     {
         State.Order = State.Order.Where(Items.ContainsKey).Distinct().ToList();
         State.Groups = State.Groups.Where(g => !string.IsNullOrWhiteSpace(g)).Distinct().ToList();
+        if (State.Groups.Count == 0) State.Groups.Add("开发");
         if (!State.Groups.Contains(State.Current)) State.Current = State.Groups.First();
         for (int i = 0; i < 4; i++)
             if (State.Pins[i] is string id && (!Items.ContainsKey(id) || State.Hidden.Contains(id))) State.Pins[i] = null;
@@ -83,11 +67,37 @@ sealed partial class Catalog
         return result.ToString();
     }
 
+    Dictionary<string, double> usageScores = new();
+
+    public void RecordUse(string id, DateTimeOffset now)
+    {
+        State.Usage.RemoveAll(use => use == null || now - use.At >= TimeSpan.FromDays(30));
+        State.Usage.Add(new ToolUse(id, now));
+        if (State.Usage.Count > 512) State.Usage.RemoveRange(0, State.Usage.Count - 512);
+        State.Recent.Remove(id);
+        State.Recent.Insert(0, id);
+        State.Recent = State.Recent.Take(6).ToList();
+    }
+
+    public void RefreshUsageScores(DateTimeOffset now)
+    {
+        usageScores = State.Usage
+            .Where(use => use?.Id != null && now - use.At < TimeSpan.FromDays(30))
+            .GroupBy(use => use.Id)
+            .ToDictionary(group => group.Key, group => group.Sum(use =>
+                Math.Pow(0.5, Math.Max(0, (now - use.At).TotalDays) / 7)));
+    }
+
     public List<string> Find(string query, bool library = false)
     {
         query = query.Trim();
         var ids = State.Order.Where(id => library || !State.Hidden.Contains(id));
-        if (query == "") return ids.Where(id => library || Group(id) == State.Current).ToList();
+        if (query == "")
+        {
+            if (library) return ids.ToList();
+            return ids.Where(id => Group(id) == State.Current)
+                .OrderByDescending(id => usageScores.GetValueOrDefault(id)).ToList();
+        }
         return ids.Where(id =>
         {
             var item = Items[id];

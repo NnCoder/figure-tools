@@ -65,7 +65,13 @@ public partial class Toolbox
             item.Click += (_, _) => { if (catalog.Items.ContainsKey(id)) { fn(); Changed(); } };
             (parent ?? menu).Items.Add(item);
         }
-        if (id == "uuid") Item("批量生成与格式…", () => Launch(id, true));
+        if (catalog.Items[id].Tool is IInsertTextTool insertion) Item(insertion.OptionsLabel, () => Launch(id, true));
+        if (catalog.Items[id].Tool is IToolSettings settings)
+        {
+            var item = new MenuItem { Header = "设置" };
+            item.Click += (_, _) => { if (catalog.Items.ContainsKey(id)) ShowToolSettings(id, settings); };
+            menu.Items.Add(item);
+        }
         int pin = Array.IndexOf(State.Pins, id);
         if (pin >= 0) Item("取消固定", () => State.Pins[pin] = null);
         else
@@ -87,12 +93,8 @@ public partial class Toolbox
             var name = AskName("显示名称", "编辑工具", catalog.Name(id)).Trim();
             if (name != "") State.Names[id] = name;
         });
-        if (State.Hidden.Contains(id)) Item("恢复显示", () => State.Hidden.Remove(id));
-        else Item("从面板隐藏", () =>
-        {
-            State.Hidden.Add(id);
-            if (pin >= 0) State.Pins[pin] = null;
-        });
+        if (State.Hidden.Contains(id)) Item("启用", () => catalog.SetToolEnabled(id, true));
+        else Item("关闭", () => catalog.SetToolEnabled(id, false));
         if (catalog.Items[id].File is string file)
             Item("卸载插件…", () =>
             {
@@ -101,6 +103,27 @@ public partial class Toolbox
                 catch (Exception e) { MessageBox.Show(e.Message); }
             });
         return menu;
+    }
+
+    static FrameworkElement ToggleSwitch(bool enabled)
+    {
+        var track = new Border
+        {
+            Width = 36,
+            Height = 20,
+            CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(enabled ? Color.FromRgb(0x25, 0x63, 0xEB) : Color.FromRgb(0xCB, 0xD5, 0xE1)),
+            Child = new System.Windows.Shapes.Ellipse
+            {
+                Width = 14,
+                Height = 14,
+                Fill = Brushes.White,
+                HorizontalAlignment = enabled ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(3, 0, 3, 0)
+            }
+        };
+        return track;
     }
 
     void Manage(object sender, RoutedEventArgs e) => Library();
@@ -206,6 +229,14 @@ public partial class Toolbox
             foreach (var id in catalog.Find(search.Text, true).Where(i => group == null || catalog.Group(i) == group))
             {
                 var row = new DockPanel { Margin = new Thickness(0, 4, 4, 4) };
+                bool enabled = !State.Hidden.Contains(id);
+                var toggle = ButtonFor("", () => { catalog.SetToolEnabled(id, !enabled); Changed(); });
+                toggle.Padding = new Thickness(4);
+                toggle.Margin = new Thickness(0, 0, 8, 0);
+                toggle.Background = Brushes.Transparent;
+                toggle.VerticalAlignment = VerticalAlignment.Center;
+                toggle.ToolTip = enabled ? "已启用，点击停用" : "已停用，点击启用";
+                toggle.Content = ToggleSwitch(enabled);
                 var more = ButtonFor("管理", () => { });
                 more.Click += (_, _) =>
                 {
@@ -215,20 +246,52 @@ public partial class Toolbox
                     menu.IsOpen = true;
                 };
                 row.Children.Add(more);
-                row.Children.Add(ButtonFor(slot >= 0 ? "固定" : "打开", () =>
+                row.Children.Add(toggle);
+                if (enabled && slot >= 0)
+                {
+                    row.Children.Add(ButtonFor("固定", () =>
+                    {
+                        catalog.Pin(id, slot); Changed(); w.Close(); Open();
+                    }));
+                }
+                var tone = id == "calc" ? Brushes.Teal : id == "stamp" ? Brushes.RoyalBlue : id switch { "copy-s" or "hash" => Brushes.Chocolate, "json" or "base64" => Brushes.Teal, "url" or "radix" => Brushes.RoyalBlue, _ => Brushes.SlateBlue };
+                var iconBtn = new Button
+                {
+                    Width = 30,
+                    Height = 30,
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(0, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsEnabled = enabled,
+                    Background = new SolidColorBrush(tone.Color) { Opacity = enabled ? 0.12 : 0.06 },
+                    ToolTip = enabled ? (slot >= 0 ? "点击固定到常用" : "点击使用") : "已停用",
+                    Content = new TextBlock
+                    {
+                        Text = catalog.Items[id].Icon,
+                        Foreground = enabled ? tone : Brushes.SlateGray,
+                        FontSize = catalog.Items[id].Icon.Length > 1 ? 12 : 17,
+                        FontWeight = FontWeights.SemiBold,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                iconBtn.Click += (_, _) =>
                 {
                     if (slot >= 0) { catalog.Pin(id, slot); Changed(); w.Close(); Open(); }
                     else { w.Close(); Launch(id, true, selected); }
-                }));
+                };
+                DockPanel.SetDock(iconBtn, Dock.Left);
+                row.Children.Add(iconBtn);
                 row.Children.Add(new TextBlock
                 {
                     Text = catalog.Name(id),
-                    Width = 190,
+                    Width = 175,
+                    Foreground = enabled ? Foreground : Brushes.SlateGray,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     ToolTip = catalog.Items[id].File ?? "内置工具"
                 });
-                string status = State.Hidden.Contains(id) ? " · 已隐藏" : State.Pins.Contains(id) ? " · 常用" : "";
+                string status = !enabled ? " · 已停用" : State.Pins.Contains(id) ? " · 常用" : "";
                 row.Children.Add(new TextBlock
                 {
                     Text = catalog.Group(id) + status,

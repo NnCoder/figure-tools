@@ -8,15 +8,20 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using Forms = System.Windows.Forms;
+using System.Windows.Threading;
 
 namespace FigureTools;
 
 public partial class Toolbox : Window
 {
     readonly Catalog catalog;
+    readonly string versionText;
+    readonly DispatcherTimer memoryTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    MemoryMonitorWindow? monitor;
     Layout State => catalog.State;
     const int SizePerPage = 8;
     int cursor;
+    bool keyboardActive;
     long lastWheel;
     bool refreshing;
     bool Filtering => !string.IsNullOrWhiteSpace(Search.Text);
@@ -28,11 +33,19 @@ public partial class Toolbox : Window
         catalog = source;
         catalog.RemovingTool += ReleaseWindow;
         InitializeComponent();
-        BuildLabel.Text = "v" + typeof(Toolbox).Assembly.GetName().Version!.ToString(3);
+        versionText = "v" + typeof(Toolbox).Assembly.GetName().Version!.ToString(3);
+        BuildLabel.Text = versionText;
+        BuildLabel.PreviewMouseLeftButtonDown += (_, e) => { if (State.DeveloperMode) { e.Handled = true; ShowMemoryMonitor(); } };
+        memoryTimer.Tick += (_, _) => UpdateDeveloperLabel();
         SelectionBadge.Click += (_, _) => { SetSelection(null); Search.Focus(); };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) SetSelection(null); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) SetSelection(null);
+            SyncDeveloperTimer();
+        };
         ClearSearch.Click += (_, _) => { Search.Clear(); Search.Focus(); };
-        Search.TextChanged += (_, _) => { cursor = 0; Refresh(); };
+        Search.TextChanged += (_, _) => { cursor = 0; keyboardActive = false; Refresh(); };
+        Tiles.MouseEnter += (_, _) => { if (keyboardActive) { keyboardActive = false; Refresh(); } };
         Groups.SelectionChanged += (_, _) =>
         {
             if (!refreshing && Groups.SelectedItem is string group) SelectGroup(group);
@@ -72,7 +85,7 @@ public partial class Toolbox : Window
                 case Key.Escape: if (Search.Text.Length > 0) Search.Clear(); else Hide(); break;
                 case Key.Enter when Search.IsKeyboardFocused && matches.Count > 0: Launch(matches[cursor]); break;
                 case Key.Up or Key.Down when Search.IsKeyboardFocused:
-                    if (matches.Count > 0) cursor = (cursor + matches.Count + (e.Key == Key.Down ? 1 : -1)) % matches.Count;
+                    if (matches.Count > 0) { keyboardActive = true; cursor = (cursor + matches.Count + (e.Key == Key.Down ? 1 : -1)) % matches.Count; }
                     Refresh(); break;
                 default: return;
             }
@@ -136,13 +149,13 @@ public partial class Toolbox : Window
         Pins.Children.Clear(); Tiles.Children.Clear(); Recent.Children.Clear();
         for (int i = 0; i < 4; i++) Pins.Children.Add(Tile(State.Pins[i], i, false));
         for (int i = page * SizePerPage; i < Math.Min(matches.Count, page * SizePerPage + SizePerPage); i++)
-            Tiles.Children.Add(Tile(matches[i], -1, i == cursor));
+            Tiles.Children.Add(Tile(matches[i], -1, keyboardActive && i == cursor));
         Empty.Text = matches.Count > 0 ? "" : Filtering ? "没有匹配的工具" : "从工具库将工具移入此组";
         foreach (var id in State.Recent.Where(id => catalog.Items.ContainsKey(id) && !State.Hidden.Contains(id)).Take(State.ShowRecent ? 2 : 0))
         {
             var b = new Button { Content = ShortName(id), ToolTip = catalog.Name(id), FontSize = 12, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(3) };
             b.Click += (_, _) => Launch(id);
-            if (id == "uuid") b.ContextMenu = Actions(id);
+            if (catalog.Items[id].Tool is IInsertTextTool) b.ContextMenu = Actions(id);
             Recent.Children.Add(b);
         }
         RecentLabel.Text = Recent.Children.Count == 0 ? "右键管理工具 · 拖动调整位置" : "最近";
@@ -195,7 +208,7 @@ public partial class Toolbox : Window
             AllowDrop = true,
             Foreground = id == null ? Brushes.SlateGray : Foreground,
             Background = selected ? new SolidColorBrush(Color.FromRgb(231, 240, 255)) : Brushes.White,
-            ToolTip = id == null ? "从工具库选择" : id == "uuid" ? "单击插入 UUID · 右键批量生成或选择格式" : catalog.Name(id) + " · 右键管理"
+            ToolTip = id == null ? "从工具库选择" : catalog.Items[id].Tool is IInsertTextTool ? "单击插入 · 右键查看更多选项" : catalog.Name(id) + " · 右键管理"
         };
         b.Click += (_, _) => { if (id == null) Library(slot); else Launch(id); };
         if (id != null)
@@ -245,6 +258,12 @@ public partial class Toolbox : Window
     {
         generation++;
         target = IsVisible ? null : InputTarget.Capture();
+        if (!IsVisible)
+        {
+            catalog.RefreshUsageScores(DateTimeOffset.UtcNow);
+            cursor = 0;
+            keyboardActive = false;
+        }
         Search.Clear(); Refresh(); var point = Forms.Cursor.Position;
         var area = Forms.Screen.FromPoint(point).WorkingArea;
         var hwnd = new WindowInteropHelper(this).EnsureHandle();
@@ -278,7 +297,47 @@ public partial class Toolbox : Window
     internal void SettingsChanged()
     {
         if (!State.UseSelection) SetSelection(null);
+        if (!State.DeveloperMode) monitor?.Close();
+        SyncDeveloperTimer();
         Refresh();
+    }
+
+    internal void ShowMemoryMonitor()
+    {
+        Hide();
+        if (monitor != null) { monitor.Activate(); return; }
+        monitor = new MemoryMonitorWindow(Resources, () => (catalog.Items.Count, windows.Count));
+        monitor.Closed += (_, _) => monitor = null;
+        monitor.Show();
+    }
+
+    void SyncDeveloperTimer()
+    {
+        if (State.DeveloperMode && IsVisible)
+        {
+            UpdateDeveloperLabel();
+            if (!memoryTimer.IsEnabled) memoryTimer.Start();
+        }
+        else
+        {
+            memoryTimer.Stop();
+            UpdateDeveloperLabel();
+        }
+    }
+
+    void UpdateDeveloperLabel()
+    {
+        if (!State.DeveloperMode)
+        {
+            BuildLabel.Text = versionText;
+            BuildLabel.Cursor = null;
+            BuildLabel.ToolTip = null;
+            return;
+        }
+        var snap = MemorySnapshot.Capture(catalog.Items.Count, windows.Count);
+        BuildLabel.Text = $"RAM {snap.WorkingSetMb:F0} MB";
+        BuildLabel.Cursor = Cursors.Hand;
+        BuildLabel.ToolTip = $"{versionText} · 点击打开内存监控";
     }
 
     internal void Configure() => Configure(null, EventArgs.Empty);

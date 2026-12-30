@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <AssemblyName>FigureTools.Standard</AssemblyName>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="*.xaml" LogicalName="%(Filename)%(Extension)" />
+    <Reference Include="FigureTools" HintPath="$(HostAssembly)" Private="false" Condition="'$(HostAssembly)' != ''" />
+    <ProjectReference Include="../../FigureTools.csproj" Condition="'$(HostAssembly)' == ''" AdditionalProperties="BuildBundledTools=false" />
+  </ItemGroup>
+</Project>

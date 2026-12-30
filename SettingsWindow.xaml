@@ -26,8 +26,9 @@
     <CheckBox Style="{StaticResource SettingToggle}" Name="StartAtLogin" Content="登录 Windows 后自动启动" Margin="0,0,0,6"/>
     <CheckBox Style="{StaticResource SettingToggle}" Name="ShowOnStartup" Content="程序启动时显示面板" Margin="0,0,0,6"/>
     <CheckBox Style="{StaticResource SettingToggle}" Name="WheelPaging" Content="滚轮翻页和切换分组" Margin="0,0,0,6"/>
-    <CheckBox Style="{StaticResource SettingToggle}" Name="UseSelection" Content="将选中文字填入工具" Margin="0,0,0,6" ToolTip="通过鼠标或热键唤起时读取当前选区，不使用剪贴板"/>
-    <CheckBox Style="{StaticResource SettingToggle}" Name="ShowRecent" Content="显示最近使用的工具"/>
+    <CheckBox Style="{StaticResource SettingToggle}" Name="UseSelection" Content="将选中文字填入工具" Margin="0,0,0,6" ToolTip="通过鼠标或热键唤起时读取当前选区（部分软件会通过 Ctrl+C 读取）"/>
+    <CheckBox Style="{StaticResource SettingToggle}" Name="ShowRecent" Content="显示最近使用的工具" Margin="0,0,0,6"/>
+    <CheckBox Style="{StaticResource SettingToggle}" Name="DeveloperMode" Content="开发者模式（监控内存占用）"/>
     <TextBlock Text="点击窗口外部时" FontWeight="SemiBold" Margin="0,14,0,6"/>
     <CheckBox Style="{StaticResource SettingToggle}" Name="HidePanel" Content="隐藏启动面板" Margin="0,0,0,6"/>
     <CheckBox Style="{StaticResource SettingToggle}" Name="CloseLibrary" Content="关闭工具库"/>

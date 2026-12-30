@@ -10,6 +10,21 @@ namespace FigureTools;
 
 public partial class CalculatorView : UserControl
 {
+    readonly UserControl layout = PluginViews.Load("CalculatorView");
+    internal RadioButton Diff => (RadioButton)layout.FindName("Diff");
+    internal RadioButton Add => (RadioButton)layout.FindName("Add");
+    internal StackPanel First => (StackPanel)layout.FindName("First");
+    internal StackPanel Second => (StackPanel)layout.FindName("Second");
+    internal StackPanel Offsets => (StackPanel)layout.FindName("Offsets");
+    internal RadioButton Plus => (RadioButton)layout.FindName("Plus");
+    internal RadioButton Minus => (RadioButton)layout.FindName("Minus");
+    internal UniformGrid Units => (UniformGrid)layout.FindName("Units");
+    internal UniformGrid Presets => (UniformGrid)layout.FindName("Presets");
+    internal StackPanel Results => (StackPanel)layout.FindName("Results");
+    internal Button ResetButton => (Button)layout.FindName("ResetButton");
+    internal Button ClearButton => (Button)layout.FindName("ClearButton");
+    internal TextBlock Status => (TextBlock)layout.FindName("Status");
+
     readonly TextBlock firstLabel = new();
     internal readonly TextBox Start = DateBox();
     internal readonly TextBox End = DateBox();
@@ -22,7 +37,10 @@ public partial class CalculatorView : UserControl
 
     internal CalculatorView(bool addition, Action<bool> remember)
     {
-        InitializeComponent();
+        Content = layout;
+        Resources = layout.Resources;
+        ResetButton.Click += Reset;
+        ClearButton.Click += Clear;
         this.remember = remember;
         BuildDate(First,firstLabel,Start);
         BuildDate(Second,new TextBlock {Text="结束时间"},End);

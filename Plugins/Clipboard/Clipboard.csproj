@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <UseWPF>true</UseWPF>
+
+    <Nullable>enable</Nullable>
+    <AssemblyName>ClipboardPlugin</AssemblyName>
+    <RootNamespace>FigureTools.Plugins.Clipboard</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="History.xaml" LogicalName="History.xaml" />
+    <Reference Include="FigureTools" HintPath="$(HostAssembly)" Private="false" Condition="'$(HostAssembly)' != ''" />
+    <ProjectReference Include="../../FigureTools.csproj" AdditionalProperties="BuildBundledTools=false" Condition="'$(HostAssembly)' == ''" />
+  </ItemGroup>
+</Project>
+
+

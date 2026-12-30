@@ -11,6 +11,7 @@ sealed class TrayMenu : IDisposable
     readonly System.IO.Stream iconStream;
     readonly System.Drawing.Icon trayIcon;
     readonly Forms.NotifyIcon tray;
+    readonly Forms.ToolStripMenuItem monitorItem;
     readonly PluginWatcher? watcher;
 
     public TrayMenu(Application app, Toolbox window, Catalog catalog)
@@ -42,9 +43,16 @@ sealed class TrayMenu : IDisposable
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) window.Open(); };
         menu.Items.Add("打开指尖工具", null, (_, _) => window.Open());
         menu.Items.Add("工具库", null, (_, _) => window.Library());
+        monitorItem = new Forms.ToolStripMenuItem("内存监控", null, (_, _) => window.ShowMemoryMonitor())
+        {
+            Visible = catalog.State.DeveloperMode
+        };
+        menu.Items.Add(monitorItem);
         menu.Items.Add("设置", null, (_, _) => window.Configure());
         menu.Items.Add("退出", null, (_, _) => app.Shutdown());
     }
+
+    public void SetDeveloperMode(bool enabled) => monitorItem.Visible = enabled;
 
     public void Status(TriggerOptions options) => tray.Text = "指尖工具 · " + options.Summary;
 

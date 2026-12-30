@@ -35,20 +35,21 @@ public partial class Toolbox
             {
                 await Until(() => scans > 0, "initial scan");
                 var baseline = catalog.Items.Count;
+                Require(baseline == 0, "empty plugin directory has no tools");
                 File.Copy(sample,path);
                 await Until(() => catalog.Items.Count > baseline, "automatic discovery");
-                var plugin = catalog.Items.Values.First(e => e.File == path && e.Tool is ITool);
+                var plugin = catalog.Items.Values.Where(e => e.File == path).OrderByDescending(e => e.Tool is ITool).First();
                 var id = plugin.Id;
                 var original = plugin.Tool;
                 var count = catalog.Items.Count;
                 catalog.Pin(id, 3);
                 catalog.State.Names[id] = "测试别名";
-                var view = ui.CreateToolWindow(id, (ITool)original);
-                ui.windows.Add(id, view);
+                var view = original is ITool visual ? ui.CreateToolWindow(id, visual) : null;
+                if (view != null) ui.windows.Add(id, view);
                 Require(!catalog.ReloadPlugins(), "unchanged plugin");
                 File.WriteAllBytes(path, [0,1,2]);
                 await Until(() => catalog.PluginErrors.Count > 0, "broken update report");
-                Require(catalog.Items[id].Tool == original && ui.windows.ContainsKey(id), "keep last good version");
+                Require(catalog.Items[id].Tool == original && (view == null || ui.windows.ContainsKey(id)), "keep last good version");
                 File.Copy(sample,path,true);
                 await Until(() => catalog.PluginErrors.Count == 0, "recovered");
                 if (replacement != null)
@@ -57,12 +58,12 @@ public partial class Toolbox
                     await Until(() => catalog.Items[id].Tool != original, "automatic version update");
                     Require(catalog.Items[id].Tool.GetType().Assembly.GetName().Version != original.GetType().Assembly.GetName().Version,
                         "updated assembly version");
-                    Require(ui.windows.Count == 0 && view.Content == null, "automatic update released view");
+                    Require(ui.windows.Count == 0 && view?.Content == null, "automatic update released view");
                     original = catalog.Items[id].Tool;
                 }
                 catalog.InstallPlugin(path);
                 Require(catalog.Items.Count == count && catalog.Items[id].Tool != original, "same-name reinstall");
-                Require(!ui.windows.ContainsKey(id) && view.Content == null, "window cleanup");
+                Require(!ui.windows.ContainsKey(id) && view?.Content == null, "window cleanup");
                 Require(catalog.State.Pins[3] == id && catalog.Name(id) == "测试别名", "layout preserved");
                 File.Delete(path);
                 await Until(() => catalog.Items.Count == baseline, "automatic removal");

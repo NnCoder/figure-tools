@@ -8,6 +8,23 @@ namespace FigureTools;
 
 public partial class TimestampView : UserControl
 {
+    readonly UserControl layout = PluginViews.Load("TimestampView");
+    internal Button FillNowButton => (Button)layout.FindName("FillNowButton");
+    internal TextBlock Clock => (TextBlock)layout.FindName("Clock");
+    internal RadioButton AutoUnit => (RadioButton)layout.FindName("AutoUnit");
+    internal RadioButton Seconds => (RadioButton)layout.FindName("Seconds");
+    internal RadioButton Millis => (RadioButton)layout.FindName("Millis");
+    internal TextBlock UnitLabel => (TextBlock)layout.FindName("UnitLabel");
+    internal Button CopyUnix => (Button)layout.FindName("CopyUnix");
+    internal TextBox Unix => (TextBox)layout.FindName("Unix");
+    internal RadioButton Local => (RadioButton)layout.FindName("Local");
+    internal RadioButton Utc => (RadioButton)layout.FindName("Utc");
+    internal TextBlock Offset => (TextBlock)layout.FindName("Offset");
+    internal Button CopyDate => (Button)layout.FindName("CopyDate");
+    internal TextBox Date => (TextBox)layout.FindName("Date");
+    internal Button ClearButton => (Button)layout.FindName("ClearButton");
+    internal TextBlock Feedback => (TextBlock)layout.FindName("Feedback");
+
     readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
     DateTimeOffset? instant;
     bool updating;
@@ -18,7 +35,10 @@ public partial class TimestampView : UserControl
 
     public TimestampView()
     {
-        InitializeComponent();
+        Content = layout;
+        Resources = layout.Resources;
+        FillNowButton.Click += FillNow;
+        ClearButton.Click += Clear;
         clock.Tick += (_, _) => Tick();
         IsVisibleChanged += (_, _) =>
         {

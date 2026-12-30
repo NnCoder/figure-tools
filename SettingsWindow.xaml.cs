@@ -46,10 +46,11 @@ public partial class SettingsWindow : Window
         ShowOnStartup.IsChecked = settings.ShowOnStartup;
         WheelPaging.IsChecked = settings.WheelPaging;
         ShowRecent.IsChecked = settings.ShowRecent;
+        DeveloperMode.IsChecked = settings.DeveloperMode;
     }
 
     internal AppSettings Selection => new(choice, HidePanel.IsChecked == true, CloseLibrary.IsChecked == true,
-        ShowOnStartup.IsChecked == true, WheelPaging.IsChecked == true, ShowRecent.IsChecked == true, StartAtLogin.IsChecked == true, UseSelection.IsChecked == true);
+        ShowOnStartup.IsChecked == true, WheelPaging.IsChecked == true, ShowRecent.IsChecked == true, StartAtLogin.IsChecked == true, UseSelection.IsChecked == true, DeveloperMode.IsChecked == true);
 
     void Update()
     {

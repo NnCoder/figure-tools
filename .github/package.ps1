@@ -14,7 +14,7 @@ $folder = "$work/app"
 RunDotnet publish FigureTools.csproj -c Release -r win-x64 --self-contained true "-p:DebugType=None" -o $folder
 RunDotnet build Plugins/IdCard/IdCard.csproj -c Release -o "$work/card"
 RunDotnet build Example/Example.csproj -c Release -o "$work/example"
-New-Item -ItemType Directory "$folder/plugins" | Out-Null
+New-Item -Force -ItemType Directory "$folder/plugins" | Out-Null
 Copy-Item "$work/card/IdCardPlugin.dll","$work/example/Example.dll" "$folder/plugins"
 Copy-Item README.md,LICENSE $folder
 New-Item -ItemType Directory "$folder/docs/images","$folder/Assets" | Out-Null
@@ -24,7 +24,7 @@ New-Item -ItemType Directory releases -Force | Out-Null
 $zip = "releases/FigureTools-$version-win-x64.zip"
 Compress-Archive -Path "$folder/*" -DestinationPath $zip -Force
 Expand-Archive $zip "$work/check"
-foreach ($name in 'FigureTools.exe','coreclr.dll','PresentationFramework.dll','plugins/IdCardPlugin.dll','plugins/Example.dll') {
+foreach ($name in 'FigureTools.exe','coreclr.dll','PresentationFramework.dll','plugins/IdCardPlugin.dll','plugins/FigureTools.Standard.dll','plugins/ScreenshotPlugin.dll','plugins/ClipboardPlugin.dll','plugins/Example.dll') {
     if (!(Test-Path "$work/check/$name")) { throw "Missing $name" }
 }
 $test = Start-Process "$work/check/FigureTools.exe" -ArgumentList '--self-test' -PassThru -WindowStyle Hidden

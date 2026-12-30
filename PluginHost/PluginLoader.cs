@@ -52,8 +52,27 @@ sealed partial class Catalog
             var assembly = module.Context.LoadFromStream(stream);
             foreach (var type in assembly.GetExportedTypes())
             {
-                if (type.IsAbstract || type.ContainsGenericParameters ||
-                    !(typeof(ITool).IsAssignableFrom(type) || typeof(IQuickAction).IsAssignableFrom(type))) continue;
+                if (type.IsAbstract || type.ContainsGenericParameters) continue;
+                if (typeof(IToolPack).IsAssignableFrom(type))
+                {
+                    var pack = (IToolPack)Activator.CreateInstance(type)!;
+                    var namePrefix = assembly.GetName().Name + "/";
+                    var preferences = new PluginPreferences(
+                        key => State.PluginSettings.GetValueOrDefault(namePrefix + key),
+                        (key, value) => { State.PluginSettings[namePrefix + key] = value; Save(); });
+                    foreach (var spec in pack.CreateTools(preferences))
+                    {
+                        // The bundled pack preserves IDs from layouts written before tools became plugins.
+                        var key = assembly.GetName().Name == "FigureTools.Standard" ? spec.Id : namePrefix + spec.Id;
+                        if (string.IsNullOrWhiteSpace(spec.Id) || string.IsNullOrWhiteSpace(spec.Name) ||
+                            string.IsNullOrWhiteSpace(spec.Category) || spec.Tool is not (ITool or IQuickAction))
+                            throw new InvalidDataException("工具包包含无效入口");
+                        if (State.Hidden.Contains(key)) (spec.Tool as IDisposable)?.Dispose();
+                        module.Entries.Add(new(key, spec.Name, spec.Category, spec.Icon, spec.Keys, spec.Tool, file));
+                    }
+                    continue;
+                }
+                if (!(typeof(ITool).IsAssignableFrom(type) || typeof(IQuickAction).IsAssignableFrom(type))) continue;
                 var id = assembly.GetName().Name + "/" + type.FullName;
                 if (Items.TryGetValue(id, out var existing) &&
                     !StringComparer.OrdinalIgnoreCase.Equals(existing.File, file))
@@ -66,10 +85,16 @@ sealed partial class Catalog
                     var group = info?.Group ?? "插件";
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(group))
                         throw new InvalidDataException("工具名或分组为空");
+                    if (State.Hidden.Contains(id)) (tool as IDisposable)?.Dispose();
                     module.Entries.Add(new(id, name, group, info?.Icon ?? "◇", info?.Keywords ?? "", tool, file));
                 }
                 catch { (tool as IDisposable)?.Dispose(); throw; }
             }
+            var ids = new HashSet<string>();
+            foreach (var entry in module.Entries)
+                if (!ids.Add(entry.Id) || (Items.TryGetValue(entry.Id, out var other) &&
+                    !StringComparer.OrdinalIgnoreCase.Equals(other.File, file)))
+                    throw new InvalidDataException("工具 ID 重复：" + entry.Id);
             return module;
         }
         catch { Release(module); throw; }
@@ -90,6 +115,29 @@ sealed partial class Catalog
         if (next == null) return;
         modules[file] = next;
         foreach (var entry in next.Entries) Add(entry);
+    }
+
+    internal void SetToolEnabled(string id, bool enabled)
+    {
+        if (!enabled)
+        {
+            State.Hidden.Add(id);
+            for (int i = 0; i < 4; i++) if (State.Pins[i] == id) State.Pins[i] = null;
+            RemovingTool?.Invoke(id);
+            if (Items.TryGetValue(id, out var entry)) (entry.Tool as IDisposable)?.Dispose();
+            return;
+        }
+        State.Hidden.Remove(id);
+        if (Items.TryGetValue(id, out var current) && current.File is string file && File.Exists(file))
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(file);
+                var hash = Convert.ToHexString(SHA256.HashData(bytes));
+                ReplaceModule(file, Prepare(file, bytes, hash));
+            }
+            catch (Exception ex) { PluginErrors.Add(Path.GetFileName(file) + "：" + ex.GetBaseException().Message); }
+        }
     }
 
     public bool ReloadPlugins()
@@ -114,7 +162,9 @@ sealed partial class Catalog
             ReplaceModule(missing, null);
             changed = true;
         }
-        foreach (var file in files)
+        foreach (var file in files.OrderByDescending(file =>
+            Path.GetFileName(file).Equals("FigureTools.Standard.dll", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(file => file, StringComparer.OrdinalIgnoreCase))
         {
             try
             {

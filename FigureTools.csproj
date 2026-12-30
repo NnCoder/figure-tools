@@ -6,8 +6,23 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Plugins/**;Example/**</DefaultItemExcludes>
     <ApplicationIcon>Assets/FigureTools.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup><Resource Include="Assets/FigureTools.ico;Assets/Panel.png"/><Compile Remove="Example/**/*.cs;Plugins/**/*.cs"/></ItemGroup>
+  <ItemGroup>
+    <BundledPlugin Include="Plugins/Standard/Standard.csproj;Plugins/Screenshot/Screenshot.csproj;Plugins/Clipboard/Clipboard.csproj" />
+  </ItemGroup>
+  <Target Name="BuildToolPlugins" AfterTargets="Build" Condition="'$(BuildBundledTools)' != 'false'">
+    <MSBuild Projects="@(BundledPlugin)" Targets="Restore;Build"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishDir;OutputPath;OutDir"
+             Properties="Configuration=$(Configuration);HostAssembly=$(TargetPath);NuGetAudit=false">
+      <Output TaskParameter="TargetOutputs" ItemName="BuiltToolPlugin" />
+    </MSBuild>
+    <Copy SourceFiles="@(BuiltToolPlugin)" DestinationFolder="$(TargetDir)plugins" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishToolPlugins" AfterTargets="Publish">
+    <Copy SourceFiles="$(TargetDir)plugins/FigureTools.Standard.dll;$(TargetDir)plugins/ScreenshotPlugin.dll;$(TargetDir)plugins/ClipboardPlugin.dll" DestinationFolder="$(PublishDir)plugins" />
+  </Target>
 </Project>

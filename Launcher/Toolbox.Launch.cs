@@ -42,12 +42,12 @@ public partial class Toolbox
             var tool = catalog.Items[id].Tool;
             string? fallback = null;
             bool inserted = false;
-            if (id == "uuid" && !options)
+            if (tool is IInsertTextTool insertion && !options)
             {
-                var uuid = Guid.NewGuid();
-                inserted = destination != null && await destination.InsertUuid(uuid);
-                if (generation != request) return;
-                if (!inserted) fallback = uuid.ToString("D");
+                var text = insertion.GenerateText();
+                inserted = destination != null && await destination.InsertText(text);
+                if (generation != request || !catalog.Items.TryGetValue(id, out var current) || current.Tool != tool) return;
+                if (!inserted) fallback = text;
             }
             if (!inserted && tool is ITool view)
             {
@@ -58,14 +58,13 @@ public partial class Toolbox
                 }
                 if (selected is { Length: > 0 } && view is ISelectedTextTool receiver)
                     receiver.SetSelectedText(selected);
-                if (fallback != null) ((DeveloperTool)tool).ShowFallback(fallback);
-                w.Title = id == "uuid" ? "UUID 生成与格式" : catalog.Name(id);
+                if (fallback != null) ((IInsertTextTool)tool).ShowFallback(fallback);
+                w.Title = tool is IInsertTextTool insertTool ? insertTool.WindowTitle : catalog.Name(id);
                 if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
                 w.Show(); w.Activate();
             }
             else if (tool is IQuickAction action) action.Execute();
-            State.Recent.Remove(id); State.Recent.Insert(0, id);
-            State.Recent = State.Recent.Take(6).ToList();
+            catalog.RecordUse(id, DateTimeOffset.UtcNow);
             Save();
         }
         catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, "工具打开失败"); }
@@ -73,12 +72,13 @@ public partial class Toolbox
 
     Window CreateToolWindow(string id, ITool tool)
     {
+        var size = tool as IToolWindowSize;
         var w = new Window
         {
             Title = catalog.Name(id),
-            Width = catalog.Items[id].Tool is DeveloperTool ? 620 : id == "calc" ? 550 : 504,
-            Height = catalog.Items[id].Tool is DeveloperTool ? 558 : id == "stamp" ? 426 : id == "calc" ? 570 : 444,
-            MinWidth = id == "calc" ? 530 : 480,
+            Width = size?.Width ?? 504,
+            Height = size?.Height ?? 444,
+            MinWidth = size?.MinWidth ?? 480,
             MinHeight = 300,
             Background = Brushes.White,
             FontFamily = FontFamily,
@@ -93,20 +93,56 @@ public partial class Toolbox
         pin.Click += (_, _) => w.Topmost = pin.IsChecked == true;
         DockPanel.SetDock(pin, Dock.Right);
         var back = new Button { Content = "‹  工具箱", HorizontalAlignment = HorizontalAlignment.Left };
-        void Return() { w.Hide(); Open(); }
+        void Return() { w.Close(); Open(); }
         back.Click += (_, _) => Return();
-        bar.Children.Add(pin); bar.Children.Add(back);
+        bar.Children.Add(pin);
+        if (tool is IToolSettings settings)
+        {
+            var gear = new Button { Content = "设置", Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            gear.Click += (_, _) => ShowToolSettings(id, settings, w);
+            DockPanel.SetDock(gear, Dock.Right);
+            bar.Children.Add(gear);
+        }
+        bar.Children.Add(back);
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
-        panel.Children.Add(new ScrollViewer { Content = tool.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var viewer = new ScrollViewer { Content = tool.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        panel.Children.Add(viewer);
         w.Content = panel;
         w.KeyDown += (_, e) => { if (e.Key == Key.Escape) Return(); };
-        w.Closing += (_, e) =>
+        w.Closed += (_, _) =>
         {
-            if (!windows.TryGetValue(id, out var cached) || cached != w) return;
-            e.Cancel = true;
-            w.Hide();
+            if (windows.TryGetValue(id, out var cached) && cached == w) windows.Remove(id);
+            viewer.Content = null;
+            w.Content = null;
         };
         return w;
+    }
+
+    internal void ShowToolSettings(string id, IToolSettings settings, Window? owner = null)
+    {
+        var host = owner ?? library ?? this;
+        var dialog = new Window
+        {
+            Title = $"{catalog.Name(id)} - 设置",
+            Width = 390,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = host.IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+            Topmost = host.Topmost,
+            FontFamily = FontFamily,
+            FontSize = 14,
+            Foreground = Foreground,
+            Background = Brushes.White
+        };
+        if (host.IsVisible) dialog.Owner = host;
+        dialog.Resources.MergedDictionaries.Add(Resources);
+        var layout = new StackPanel { Margin = new Thickness(18) };
+        layout.Children.Add(settings.CreateSettingsView());
+        var close = new Button { Content = "完成", IsCancel = true, IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(16, 6, 16, 6) };
+        close.Click += (_, _) => dialog.Close();
+        layout.Children.Add(close);
+        dialog.Content = layout;
+        dialog.ShowDialog();
     }
 }
