@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -26,10 +28,22 @@ public sealed class ClipboardPack : IToolPack
 
 sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, IDisposable
 {
+    sealed record StoredImage(string FileName);
+
+    sealed record PersistedEntry(
+        string Kind,
+        string SearchText,
+        DateTime Recorded,
+        string Source,
+        bool Favorite,
+        string[]? Files,
+        string? ImageFile,
+        long Bytes);
+
     sealed record Entry(string Kind, string SearchText, object Value, long Bytes)
     {
         public bool Favorite { get; set; }
-        public DateTime Recorded { get; } = DateTime.Now;
+        public DateTime Recorded { get; init; } = DateTime.Now;
         public string Source { get; set; } = "";
         public BitmapSource? AppIcon { get; set; }
         public Brush? ColorBrush { get; init; }
@@ -49,10 +63,10 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
             }
         }
         public string Meta => string.IsNullOrEmpty(Source) ? RelativeTime : $"{Source} · {RelativeTime}";
-        public string Title => Value is string[] paths ? System.IO.Path.GetFileName(paths[0]) :
+        public string Title => Value is string[] paths ? Path.GetFileName(paths[0]) :
             SearchText[..Math.Min(120, SearchText.Length)].ReplaceLineEndings(" ");
         public string Detail => Value is string[] paths ? $"{paths.Length} 个文件" :
-            Value is byte[] ? SearchText : $"{SearchText.Length} 字";
+            Value is byte[] or StoredImage ? SearchText : $"{SearchText.Length} 字";
         public string FooterMeta => string.IsNullOrEmpty(Source)
             ? $"{Kind} · {Detail} · {Recorded:HH:mm}"
             : $"{Kind} · {Detail} · {Recorded:HH:mm} · {Source}";
@@ -62,10 +76,15 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
     readonly List<Entry> history = new();
     readonly Dictionary<string, BitmapSource?> iconCache = new(StringComparer.OrdinalIgnoreCase);
     readonly PluginPreferences? preferences;
+    readonly string storageDir;
+    readonly string imagesDir;
+    readonly string historyFile;
     readonly HwndSource listener;
     readonly DispatcherTimer retry = new() { Interval = TimeSpan.FromMilliseconds(75) };
+    readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     bool allowEnterCopy;
     bool allowDoubleClickCopy;
+    bool persistHistory = true;
     int maxHistory = 100;
     readonly TextBox search = new()
     {
@@ -118,10 +137,18 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
     public ClipboardTool(PluginPreferences? preferences = null)
     {
         this.preferences = preferences;
+        storageDir = !string.IsNullOrWhiteSpace(preferences?.DataDirectory)
+            ? preferences.DataDirectory
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FigureTools", "clipboard");
+        imagesDir = Path.Combine(storageDir, "images");
+        historyFile = Path.Combine(storageDir, "history.json");
         allowEnterCopy = preferences?.Read("copy.enter") == "true";
         allowDoubleClickCopy = preferences?.Read("copy.doubleClick") == "true";
+        persistHistory = preferences?.Read("history.persist") != "false";
         if (int.TryParse(preferences?.Read("history.limit"), out int limit) && limit is 50 or 100 or 200 or 500)
             maxHistory = limit;
+        saveTimer.Tick += (_, _) => { saveTimer.Stop(); SaveHistory(); };
+        if (persistHistory) LoadHistory();
         listener = new HwndSource(new HwndSourceParameters("FigureTools.ClipboardHistory") { ParentWindow = new IntPtr(-3) });
         listener.AddHook(OnMessage);
         if (!AddClipboardFormatListener(listener.Handle))
@@ -166,9 +193,11 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { }
             var previous = history.FirstOrDefault(item => item.Kind == entry.Kind &&
                 item.Kind != "图片" && item.SearchText == entry.SearchText);
-            if (previous != null) { entry.Favorite = previous.Favorite; history.Remove(previous); }
+            if (previous != null) { entry.Favorite = previous.Favorite; RemoveEntry(previous); }
+            if (persistHistory && entry.Value is byte[] png) entry = StoreImageEntry(entry, png);
             history.Insert(0, entry);
             TrimHistory();
+            ScheduleSave();
             Refresh();
         }
         catch (ExternalException) { if (++attempts < 5) retry.Start(); }
@@ -310,7 +339,7 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
         SubtleButton("清空", () =>
         {
             if (history.Count > 0 && MessageBox.Show("清空本次会话的所有记录（含收藏）？", Name,
-                MessageBoxButton.YesNo) == MessageBoxResult.Yes) { history.Clear(); Refresh(); }
+                MessageBoxButton.YesNo) == MessageBoxResult.Yes) { ClearAll(); Refresh(); }
         });
         paused.Foreground = new SolidColorBrush(Color.FromRgb(0x52, 0x67, 0x80));
         paused.VerticalContentAlignment = VerticalAlignment.Center;
@@ -347,9 +376,9 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
         var copyItem = new MenuItem { Header = "复制" };
         copyItem.Click += (_, _) => Copy();
         var favItem = new MenuItem { Header = "收藏" };
-        favItem.Click += (_, _) => { if (list.SelectedItem is Entry e) { e.Favorite = !e.Favorite; Refresh(); } };
+        favItem.Click += (_, _) => { if (list.SelectedItem is Entry e) { e.Favorite = !e.Favorite; ScheduleSave(); Refresh(); } };
         var deleteItem = new MenuItem { Header = "删除" };
-        deleteItem.Click += (_, _) => { if (list.SelectedItem is Entry e) { history.Remove(e); Refresh(); } };
+        deleteItem.Click += (_, _) => { if (list.SelectedItem is Entry e) { RemoveEntry(e); ScheduleSave(); Refresh(); } };
         rowMenu.Items.Add(copyItem);
         rowMenu.Items.Add(favItem);
         rowMenu.Items.Add(new Separator());
@@ -363,7 +392,7 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
         list.MouseDoubleClick += (_, e) =>
         {
             if (ItemsControl.ContainerFromElement(list, e.OriginalSource as DependencyObject) is not ListBoxItem) return;
-            if (list.SelectedItem is Entry entry && entry.Value is byte[] png) ShowImagePreview(DecodeImage(png));
+            if (list.SelectedItem is Entry entry && GetImageBytes(entry) is byte[] png) ShowImagePreview(DecodeImage(png));
             else if (allowDoubleClickCopy) Copy();
         };
         list.PreviewMouseRightButtonDown += (_, e) =>
@@ -453,12 +482,41 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
             maxHistory = limits[limitCombo.SelectedIndex];
             preferences?.Write("history.limit", maxHistory.ToString());
             TrimHistory();
+            ScheduleSave();
             Refresh();
         };
         DockPanel.SetDock(limitCombo, Dock.Right);
         limitRow.Children.Add(limitCombo);
         limitRow.Children.Add(limitLabel);
         panel.Children.Add(limitRow);
+
+        var persistCheck = new CheckBox
+        {
+            Content = "重启后保留历史记录",
+            IsChecked = persistHistory,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 10, 0, 0)
+        };
+        persistCheck.Click += (_, _) =>
+        {
+            persistHistory = persistCheck.IsChecked == true;
+            preferences?.Write("history.persist", persistHistory ? "true" : "false");
+            if (persistHistory)
+            {
+                for (int i = 0; i < history.Count; i++)
+                    if (history[i].Value is byte[] png) history[i] = StoreImageEntry(history[i], png);
+                SaveHistory();
+            }
+            else
+            {
+                saveTimer.Stop();
+                for (int i = 0; i < history.Count; i++)
+                    if (GetImageBytes(history[i]) is byte[] png && history[i].Value is StoredImage)
+                        history[i] = history[i] with { Value = png };
+                DeleteStorage();
+            }
+        };
+        panel.Children.Add(persistCheck);
         return panel;
     }
 
@@ -468,8 +526,124 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
         {
             int index = history.FindLastIndex(item => !item.Favorite);
             if (index < 0) break;
-            history.RemoveAt(index);
+            RemoveEntry(history[index]);
         }
+    }
+
+    Entry StoreImageEntry(Entry entry, byte[] png)
+    {
+        Directory.CreateDirectory(imagesDir);
+        var name = $"{Guid.NewGuid():N}.png";
+        File.WriteAllBytes(Path.Combine(imagesDir, name), png);
+        return entry with { Value = new StoredImage(name) };
+    }
+
+    byte[]? GetImageBytes(Entry entry)
+    {
+        if (entry.Value is byte[] png) return png;
+        if (entry.Value is StoredImage img)
+        {
+            var path = Path.Combine(imagesDir, img.FileName);
+            if (File.Exists(path)) return File.ReadAllBytes(path);
+        }
+        return null;
+    }
+
+    void RemoveEntry(Entry entry)
+    {
+        history.Remove(entry);
+        if (entry.Value is StoredImage img)
+        {
+            try { File.Delete(Path.Combine(imagesDir, img.FileName)); }
+            catch (IOException) { }
+        }
+    }
+
+    void ClearAll()
+    {
+        history.Clear();
+        DeleteStorage();
+    }
+
+    void DeleteStorage()
+    {
+        try
+        {
+            if (File.Exists(historyFile)) File.Delete(historyFile);
+            if (Directory.Exists(imagesDir)) Directory.Delete(imagesDir, true);
+        }
+        catch (IOException) { }
+    }
+
+    void ScheduleSave()
+    {
+        if (!persistHistory) return;
+        saveTimer.Stop();
+        saveTimer.Start();
+    }
+
+    void SaveHistory()
+    {
+        if (!persistHistory) return;
+        try
+        {
+            Directory.CreateDirectory(storageDir);
+            var data = history.Select(e => new PersistedEntry(
+                e.Kind,
+                e.SearchText,
+                e.Recorded,
+                e.Source,
+                e.Favorite,
+                e.Value as string[],
+                e.Value is StoredImage img ? img.FileName : null,
+                e.Bytes)).ToList();
+            File.WriteAllText(historyFile, JsonSerializer.Serialize(data));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    void LoadHistory()
+    {
+        if (!File.Exists(historyFile)) return;
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<PersistedEntry>>(File.ReadAllText(historyFile));
+            if (items == null) return;
+            foreach (var item in items)
+            {
+                Entry? entry = item.Kind switch
+                {
+                    "文件" when item.Files is { Length: > 0 } => new Entry("文件", item.SearchText, item.Files, item.Bytes)
+                    { Recorded = item.Recorded, Source = item.Source, Favorite = item.Favorite },
+                    "文本" => new Entry("文本", item.SearchText, item.SearchText, item.Bytes)
+                    { Recorded = item.Recorded, Source = item.Source, Favorite = item.Favorite, ColorBrush = TryParseColor(item.SearchText) },
+                    "图片" when item.ImageFile != null && File.Exists(Path.Combine(imagesDir, item.ImageFile)) =>
+                        new Entry("图片", item.SearchText, new StoredImage(item.ImageFile), item.Bytes)
+                        {
+                            Recorded = item.Recorded,
+                            Source = item.Source,
+                            Favorite = item.Favorite,
+                            Thumbnail = MakeThumbnail(File.ReadAllBytes(Path.Combine(imagesDir, item.ImageFile)))
+                        },
+                    _ => null
+                };
+                if (entry != null) history.Add(entry);
+            }
+            TrimHistory();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+
+    static BitmapSource MakeThumbnail(byte[] png)
+    {
+        var thumb = new BitmapImage();
+        thumb.BeginInit();
+        thumb.CacheOption = BitmapCacheOption.OnLoad;
+        thumb.DecodePixelHeight = 130;
+        thumb.StreamSource = new MemoryStream(png);
+        thumb.EndInit();
+        thumb.Freeze();
+        return thumb;
     }
 
     void ShowImagePreview(BitmapSource image)
@@ -569,7 +743,9 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
             switch (e.Value)
             {
                 case string text: Clip.SetText(text); break;
-                case byte[] png: Clip.SetImage(DecodeImage(png)); break;
+                case byte[] or StoredImage:
+                    if (GetImageBytes(e) is byte[] png) Clip.SetImage(DecodeImage(png));
+                    break;
                 case string[] files:
                     var paths = new StringCollection();
                     paths.AddRange(files);
@@ -587,6 +763,7 @@ sealed class ClipboardTool : ITool, IToolInfo, IToolWindowSize, IToolSettings, I
         if (disposed) return;
         disposed = true;
         retry.Stop();
+        if (saveTimer.IsEnabled) { saveTimer.Stop(); SaveHistory(); }
         RemoveClipboardFormatListener(listener.Handle);
         listener.RemoveHook(OnMessage);
         listener.Dispose();

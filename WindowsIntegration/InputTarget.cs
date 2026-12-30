@@ -101,21 +101,23 @@ internal sealed record InputTarget(IntPtr Window, IntPtr Focus, uint Thread, uin
             catch (Exception) { return null; }
             finally { selectionGate.Release(); }
         });
-        var uia = await Task.WhenAny(read, Task.Delay(200)) == read ? await read : null;
-        if (uia != null || !Matches()) return uia;
-        return await ReadSelectionByCopyAsync();
+        return await Task.WhenAny(read, Task.Delay(100)) == read ? await read : null;
     }
 
-    async Task<string?> ReadSelectionByCopyAsync()
+    internal async Task<string?> ReadSelectionByCopyAsync()
     {
-        for (int i = 0; i < 12; i++)
+        if (GetForegroundWindow() != Window && !SetForegroundWindow(Window)) return null;
+        for (int i = 0; i < 10 && !Matches(); i++) await Task.Delay(10);
+        if (!Matches()) return null;
+
+        for (int i = 0; i < 8; i++)
         {
             if (!Matches()) return null;
             bool modDown = false;
             foreach (int key in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })
                 if (GetAsyncKeyState(key) < 0) { modDown = true; break; }
             if (!modDown) break;
-            await Task.Delay(15);
+            await Task.Delay(10);
         }
         if (!Matches()) return null;
 
@@ -127,9 +129,9 @@ internal sealed record InputTarget(IntPtr Window, IntPtr Focus, uint Thread, uin
         events[3].Type = 1; events[3].Data.Key.VirtualKey = 0x11; events[3].Data.Key.Flags = 2u; // Ctrl up
         if (SendInput(4, events, Marshal.SizeOf<Input>()) != 4) return null;
 
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 6; i++)
         {
-            await Task.Delay(15);
+            await Task.Delay(10);
             if (GetClipboardSequenceNumber() == before) continue;
             try
             {

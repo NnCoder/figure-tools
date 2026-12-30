@@ -56,10 +56,13 @@ sealed partial class Catalog
                 if (typeof(IToolPack).IsAssignableFrom(type))
                 {
                     var pack = (IToolPack)Activator.CreateInstance(type)!;
-                    var namePrefix = assembly.GetName().Name + "/";
+                    var pluginName = assembly.GetName().Name!;
+                    var namePrefix = pluginName + "/";
+                    var dataDir = Path.Combine(PluginFolder, ".data", pluginName);
                     var preferences = new PluginPreferences(
                         key => State.PluginSettings.GetValueOrDefault(namePrefix + key),
-                        (key, value) => { State.PluginSettings[namePrefix + key] = value; Save(); });
+                        (key, value) => { State.PluginSettings[namePrefix + key] = value; Save(); },
+                        dataDir);
                     foreach (var spec in pack.CreateTools(preferences))
                     {
                         // The bundled pack preserves IDs from layouts written before tools became plugins.

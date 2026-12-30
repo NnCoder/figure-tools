@@ -51,6 +51,11 @@ public partial class Toolbox
             }
             if (!inserted && tool is ITool view)
             {
+                if (selected == null && State.UseSelection && view is ISelectedTextTool && destination != null)
+                {
+                    selected = await destination.ReadSelectionByCopyAsync();
+                    if (generation != request || !catalog.Items.TryGetValue(id, out var current) || current.Tool != tool) return;
+                }
                 if (!windows.TryGetValue(id, out var w))
                 {
                     w = CreateToolWindow(id, view);
@@ -106,14 +111,16 @@ public partial class Toolbox
         bar.Children.Add(back);
         DockPanel.SetDock(bar, Dock.Top);
         panel.Children.Add(bar);
-        var viewer = new ScrollViewer { Content = tool.CreateView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        panel.Children.Add(viewer);
+        var content = tool.CreateView();
+        var viewer = content is DockPanel ? null : new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        panel.Children.Add(viewer ?? content);
         w.Content = panel;
         w.KeyDown += (_, e) => { if (e.Key == Key.Escape) Return(); };
         w.Closed += (_, _) =>
         {
             if (windows.TryGetValue(id, out var cached) && cached == w) windows.Remove(id);
-            viewer.Content = null;
+            if (viewer != null) viewer.Content = null;
+            else panel.Children.Remove(content);
             w.Content = null;
         };
         return w;

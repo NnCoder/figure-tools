@@ -38,7 +38,10 @@ public interface IToolPack
     System.Collections.Generic.IEnumerable<PluginTool> CreateTools(PluginPreferences preferences);
 }
 
-public sealed record PluginPreferences(System.Func<string, string?> Read, System.Action<string, string> Write);
+public sealed record PluginPreferences(
+    System.Func<string, string?> Read,
+    System.Action<string, string> Write,
+    string DataDirectory = "");
 
 public interface IInsertTextTool
 {
